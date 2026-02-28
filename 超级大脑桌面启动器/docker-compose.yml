@@ -1,0 +1,96 @@
+version: '3.8'
+
+services:
+  ai-computer-brain:
+    build: .
+    container_name: ai-computer-brain
+    restart: unless-stopped
+
+    # 环境变量配置
+    environment:
+      # 豆包API配置（请替换为实际的API密钥）
+      - DOUBAO_API_KEY=${DOUBAO_API_KEY:-your_api_key_here}
+      - DOUBAO_SECRET_KEY=${DOUBAO_SECRET_KEY:-your_secret_key_here}
+
+      # 可选配置
+      - CURSOR_PATH=${CURSOR_PATH:-C:\Program Files\Cursor\Cursor.exe}
+      - PROJECT_DIR=${PROJECT_DIR:-./projects}
+      - MOBILE_API_PORT=${MOBILE_API_PORT:-5000}
+
+      # 环境设置
+      - ENVIRONMENT=production
+      - PYTHONUNBUFFERED=1
+
+    # 端口映射
+    ports:
+      - "${MOBILE_API_PORT:-5000}:5000"
+
+    # 卷挂载（持久化数据）
+    volumes:
+      - ./logs:/app/logs:rw
+      - ./projects:/app/projects:rw
+      - ./temp:/app/temp:rw
+
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.0'
+        reservations:
+          memory: 512M
+          cpus: '0.5'
+
+    # 健康检查
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5000/system_status', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+    # 日志配置
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # 可选：添加Nginx反向代理
+  nginx:
+    image: nginx:alpine
+    container_name: ai-computer-brain-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - ai-computer-brain
+    profiles:
+      - with-nginx
+
+  # 可选：添加监控服务
+  monitoring:
+    image: prom/prometheus
+    container_name: ai-computer-brain-monitoring
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    profiles:
+      - with-monitoring
+
+volumes:
+  prometheus_data:
